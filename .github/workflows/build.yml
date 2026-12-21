@@ -41,6 +41,15 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           chmod +x "$GRADLEW_PATH"
 
+      - name: Fix foojay plugin error in settings.gradle.kts
+        run: |
+          SETTINGS_FILE="$PROJECT_DIR/settings.gradle.kts"
+          if [ -f "$SETTINGS_FILE" ]; then
+            echo "Checking $SETTINGS_FILE..."
+            sed -i 's/id("org.gradle.toolchains.foojay-resolver-convention").*/\/\/ &/' "$SETTINGS_FILE"
+            sed -i "s/id 'org.gradle.toolchains.foojay-resolver-convention'.*/\/\/ &/" "$SETTINGS_FILE"
+          fi
+
       - name: Prepare debug keystore if missing
         run: |
           cd "$PROJECT_DIR"
@@ -58,11 +67,11 @@ jobs:
       - name: Build Debug APK
         run: |
           cd "$PROJECT_DIR"
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
-        if: always()
+        if: success()
         with:
           name: browser-debug-apk
           path: "**/app/build/outputs/apk/debug/*.apk"
