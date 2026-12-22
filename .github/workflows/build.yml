@@ -5,6 +5,9 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,34 +24,31 @@ jobs:
 
       - name: Extract project ZIP
         run: |
-          ZIP_FILE=$(ls *.zip 2>/dev/null | head -n 1)
-          if [ -z "$ZIP_FILE" ]; then
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then
             echo "ERROR: No .zip file found in repository root."
             exit 1
           fi
+          ZIP_FILE="${zips[0]}"
           echo "Extracting $ZIP_FILE..."
-          unzip -o "$ZIP_FILE"
+          mkdir -p .extracted_src
+          unzip -oq "$ZIP_FILE" -d .extracted_src
+          if [ -f .extracted_src/gradlew ]; then
+            cp -rn .extracted_src/* .extracted_src/.[!.]* . 2>/dev/null || true
+          fi
           ls -la
 
       - name: Locate project root & prepare gradlew
         run: |
-          GRADLEW_PATH=$(find . -maxdepth 3 -name "gradlew" | head -n 1)
+          GRADLEW_PATH=$(find . -maxdepth 4 -name "gradlew" -not -path "./.git/*" | head -n 1)
           if [ -z "$GRADLEW_PATH" ]; then
             echo "ERROR: gradlew not found after extracting ZIP."
             exit 1
           fi
-          PROJECT_DIR=$(dirname "$GRADLEW_PATH")
+          PROJECT_DIR=$(cd "$(dirname "$GRADLEW_PATH")" && pwd)
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          chmod +x "$GRADLEW_PATH"
-
-      - name: Fix foojay plugin error in settings.gradle.kts
-        run: |
-          SETTINGS_FILE="$PROJECT_DIR/settings.gradle.kts"
-          if [ -f "$SETTINGS_FILE" ]; then
-            echo "Checking $SETTINGS_FILE..."
-            sed -i 's/id("org.gradle.toolchains.foojay-resolver-convention").*/\/\/ &/' "$SETTINGS_FILE"
-            sed -i "s/id 'org.gradle.toolchains.foojay-resolver-convention'.*/\/\/ &/" "$SETTINGS_FILE"
-          fi
+          chmod +x "$PROJECT_DIR/gradlew"
 
       - name: Prepare debug keystore if missing
         run: |
@@ -60,7 +60,7 @@ jobs:
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
-          if [ ! -f app/debug.keystore ] && [ -d app ]; then
+          if [ -d app ] && [ ! -f app/debug.keystore ]; then
             cp debug.keystore app/debug.keystore
           fi
 
@@ -71,7 +71,10 @@ jobs:
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
-        if: success()
+        if: always()
         with:
           name: browser-debug-apk
-          path: "**/app/build/outputs/apk/debug/*.apk"
+          path: |
+            **/app/build/outputs/apk/debug/*.apk
+            !**/unsigned/**
+          if-no-files-found: warn
